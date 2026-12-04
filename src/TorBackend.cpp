@@ -11,6 +11,8 @@ constexpr int kPollMs = 2000;
 constexpr int kLogLines = 200;
 // A reconnect gives the old run 0.5 s to stop; a forget also deletes ~40 MB of files.
 constexpr int kRestartTimeoutMs = 15000;
+constexpr int kIntentCallMs = 10000;
+const QString kManageIntent = QStringLiteral("tor.manage");
 
 QJsonObject parse(const QString& s) { return QJsonDocument::fromJson(s.toUtf8()).object(); }
 QString compact(const QJsonValue& v) {
@@ -114,4 +116,15 @@ void TorBackend::forgetData() { restart(true); }
 void TorBackend::refresh() {
     loadSettings();
     poll();
+}
+
+// A hand-off with nothing to wait for: Basecamp has raised the app, so it is answered on
+// arrival, once this returns.
+QString TorBackend::deliver(const QString& dispatch, const QString& intent, const QString&, const QString&) {
+    if (intent != kManageIntent || !isContextReady()) return QStringLiteral("{\"ok\":false}");
+    QMetaObject::invokeMethod(this, [this, dispatch] {
+        modules().bind_intents(QStringLiteral("intents_module"))
+            .respondAsync(dispatch, true, QStringLiteral("{}"), QString(), [](const QString&) {}, Timeout(kIntentCallMs));
+    }, Qt::QueuedConnection);
+    return QStringLiteral("{\"ok\":true}");
 }

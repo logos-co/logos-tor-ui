@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
+import Logos.Layouts
 
 Item {
     id: root
@@ -22,6 +23,8 @@ Item {
     readonly property string blockage: root.st.blockage || ""
     readonly property bool slow: root.torState === "connecting" && root.blockage === "directory"
     property bool advancedOpen: false
+    // The design's modal width, as the design system's info dialogs have; a sheet on a phone.
+    readonly property int dialogWidth: 560
 
     // The SOCKS port: on by default, since the Bitcoin and Monero wallets' connections go through it.
     readonly property var socks: ready ? j(backend.settingsJson, ({})).socks || null : null
@@ -137,6 +140,8 @@ Item {
     }
     readonly property string logText: root.entries.map(root.logLine).join("\n")
 
+    // The views' QML path, which the Bitcoin and Monero wallets still ask on, until 0.5.
+    // Through intents_module, TorBackend::deliver answers instead.
     Connections {
         target: (typeof logos !== "undefined") ? logos : null
         ignoreUnknownSignals: true
@@ -149,16 +154,16 @@ Item {
 
     LogosScrollView {
         anchors.fill: parent
-        anchors.margins: 20
+        anchors.margins: Theme.pageMargin(root.width)
 
         ColumnLayout {
-            width: root.width - 40
-            spacing: 16
+            width: root.width - 2 * Theme.pageMargin(root.width)
+            spacing: Theme.spacing.large
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 12
-                LogosText { text: "Tor"; font.pixelSize: 22; font.weight: Theme.typography.weightBold }
+                spacing: Theme.spacing.medium
+                LogosText { text: "Tor"; font.pixelSize: Theme.typography.panelTitleText; font.weight: Theme.typography.weightBold }
                 LogosBadge { objectName: "stateBadge"; text: root.stateLabel(root.torState); color: root.stateColour(root.torState) }
                 Item { Layout.fillWidth: true }
             }
@@ -177,7 +182,7 @@ Item {
                 padding: Theme.spacing.large
 
                 contentItem: ColumnLayout {
-                    spacing: 10
+                    spacing: Theme.spacing.medium
 
                     LogosText {
                         objectName: "headline"
@@ -248,18 +253,28 @@ Item {
                         color: Theme.palette.error
                         text: root.ready ? backend.lastError : "The Tor app's backend is not available."
                     }
-                    RowLayout {
+                    LogosItemLayout {
                         Layout.fillWidth: true
-                        spacing: 10
-                        LogosButton {
-                            objectName: "reconnectButton"
-                            text: root.torState === "idle" ? "Start" : "Reconnect"
-                            enabled: root.ready && !root.busy && root.torState !== "unavailable" && root.torState !== ""
-                            onClicked: backend.reconnect()
-                        }
-                        LogosSpinner { visible: root.busy; running: visible }
+                        // The spinner goes under the button, so the text keeps its room on a phone.
+                        leading: [
+                            ColumnLayout {
+                                spacing: Theme.spacing.small
+                                LogosButton {
+                                    objectName: "reconnectButton"
+                                    text: root.torState === "idle" ? "Start" : "Reconnect"
+                                    enabled: root.ready && !root.busy && root.torState !== "unavailable" && root.torState !== ""
+                                    onClicked: backend.reconnect()
+                                }
+                                LogosSpinner {
+                                    objectName: "busySpinner"
+                                    Layout.alignment: Qt.AlignHCenter
+                                    visible: root.busy
+                                    running: visible
+                                }
+                            }
+                        ]
                         LogosText {
-                            Layout.fillWidth: true
+                            objectName: "reconnectHint"
                             wrapMode: Text.Wrap
                             color: Theme.palette.textTertiary
                             text: root.torState === "idle"
@@ -278,20 +293,30 @@ Item {
                 padding: Theme.spacing.large
 
                 contentItem: ColumnLayout {
-                    spacing: 8
+                    spacing: Theme.spacing.small
                     LogosText { text: "Apps using Tor"; font.weight: Theme.typography.weightBold }
                     Repeater {
+                        objectName: "appsRepeater"
                         model: root.apps
-                        delegate: RowLayout {
+                        delegate: LogosItemLayout {
                             required property var modelData
+                            objectName: "appRow_" + modelData.module
                             Layout.fillWidth: true
-                            LogosText { objectName: "app_" + modelData.module; textFormat: Text.PlainText; text: root.appName(modelData.module) }
-                            Item { Layout.fillWidth: true }
                             LogosText {
+                                objectName: "app_" + modelData.module
+                                wrapMode: Text.Wrap
                                 textFormat: Text.PlainText
-                                color: Theme.palette.textTertiary
-                                text: (modelData.requests > 0 ? root.fmtBytes(modelData.received) + " received · " : "") + "asked " + root.ago(modelData.seenAt)
+                                text: root.appName(modelData.module)
                             }
+                            meta: [
+                                LogosText {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    textFormat: Text.PlainText
+                                    color: Theme.palette.textTertiary
+                                    text: (modelData.requests > 0 ? root.fmtBytes(modelData.received) + " received · " : "") + "asked " + root.ago(modelData.seenAt)
+                                }
+                            ]
                         }
                     }
                     LogosText {
@@ -319,46 +344,39 @@ Item {
                 padding: Theme.spacing.large
 
                 contentItem: ColumnLayout {
-                    spacing: 10
+                    spacing: Theme.spacing.medium
                     LogosText {
                         Layout.fillWidth: true
                         font.weight: Theme.typography.weightBold
                         textFormat: Text.PlainText
                         text: "Since Tor started" + (root.usage ? " at " + root.fmtClock(Number(root.usage.startedAt)) : "")
                     }
-                    GridLayout {
+                    LogosCardGrid {
                         Layout.fillWidth: true
-                        columns: Math.max(1, Math.min(5, Math.floor(width / 150)))
-                        columnSpacing: 10
-                        rowSpacing: 10
+                        spacing: Theme.spacing.medium
                         LogosStatCard {
                             objectName: "sentCard"
-                            Layout.fillWidth: true
                             label: "Sent"
                             value: root.usage ? root.fmtBytes(root.usage.sent) : "—"
                         }
                         LogosStatCard {
                             objectName: "receivedCard"
-                            Layout.fillWidth: true
                             label: "Received"
                             value: root.usage ? root.fmtBytes(root.usage.received) : "—"
                         }
                         LogosStatCard {
                             objectName: "streamsCard"
-                            Layout.fillWidth: true
                             label: "Connections open"
                             value: root.usage ? String(root.usage.streams.open) : "—"
                             caption: root.usage ? root.usage.streams.total + " in all" : ""
                         }
                         LogosStatCard {
                             objectName: "filesCard"
-                            Layout.fillWidth: true
                             label: "Tor's files"
                             value: root.usage ? root.fmtBytes(root.usage.files) : "—"
                         }
                         LogosStatCard {
                             objectName: "memoryCard"
-                            Layout.fillWidth: true
                             label: "Memory"
                             value: root.usage && root.usage.memory !== null ? root.fmtBytes(root.usage.memory) : "—"
                         }
@@ -380,10 +398,20 @@ Item {
                 padding: Theme.spacing.large
 
                 contentItem: ColumnLayout {
-                    spacing: 8
+                    spacing: Theme.spacing.small
                     RowLayout {
-                        spacing: 8
-                        LogosText { text: "What Tor hides, and what it doesn't"; font.weight: Theme.typography.weightBold }
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText {
+                            id: hidesTitle
+                            // Its own width where that fits, so the "i" follows it; wrapped where not.
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: Math.ceil(hidesTitleMetrics.advanceWidth) + 1
+                            wrapMode: Text.Wrap
+                            text: "What Tor hides, and what it doesn't"
+                            font.weight: Theme.typography.weightBold
+                            TextMetrics { id: hidesTitleMetrics; font: hidesTitle.font; text: hidesTitle.text }
+                        }
                         LogosInfoButton {
                             objectName: "privacyInfo"
                             title: "What Tor hides, and what it doesn't"
@@ -416,9 +444,19 @@ Item {
                         text: "Servers see a Tor relay's address instead of this computer's. Your internet provider sees that you use Tor, not which servers you reach."
                     }
                     RowLayout {
-                        Layout.topMargin: 6
-                        spacing: 8
-                        LogosText { text: "If Tor is blocked where you are"; font.weight: Theme.typography.weightBold }
+                        Layout.fillWidth: true
+                        Layout.topMargin: Theme.spacing.small
+                        spacing: Theme.spacing.small
+                        LogosText {
+                            id: blockedTitle
+                            // Its own width where that fits, so the "i" follows it; wrapped where not.
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: Math.ceil(blockedTitleMetrics.advanceWidth) + 1
+                            wrapMode: Text.Wrap
+                            text: "If Tor is blocked where you are"
+                            font.weight: Theme.typography.weightBold
+                            TextMetrics { id: blockedTitleMetrics; font: blockedTitle.font; text: blockedTitle.text }
+                        }
                         LogosInfoButton {
                             objectName: "blockedInfo"
                             title: "If Tor is blocked where you are"
@@ -452,7 +490,7 @@ Item {
                 objectName: "advanced"
                 Layout.fillWidth: true
                 visible: root.advancedOpen
-                spacing: 16
+                spacing: Theme.spacing.large
 
                 LogosFrame {
                     Layout.fillWidth: true
@@ -462,7 +500,7 @@ Item {
                     padding: Theme.spacing.large
 
                     contentItem: ColumnLayout {
-                        spacing: 8
+                        spacing: Theme.spacing.small
                         LogosText { text: "SOCKS port"; font.weight: Theme.typography.weightBold }
                         LogosText {
                             Layout.fillWidth: true
@@ -473,17 +511,17 @@ Item {
                                   + "apps reach Tor over IPC. A program outside Logos that takes a SOCKS proxy, such as a browser, "
                                   + "can use it too."
                         }
+                        LogosSwitch {
+                            objectName: "socksSwitch"
+                            text: "Open the port"
+                            checkable: false
+                            checked: root.socksOpen
+                            enabled: root.ready && root.socks !== null
+                            onClicked: root.toggleSocks()
+                        }
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 12
-                            LogosSwitch {
-                                objectName: "socksSwitch"
-                                text: "Open the port"
-                                checkable: false
-                                checked: root.socksOpen
-                                enabled: root.ready && root.socks !== null
-                                onClicked: root.toggleSocks()
-                            }
+                            spacing: Theme.spacing.medium
                             LogosTextField {
                                 id: socksField
                                 objectName: "socksField"
@@ -534,7 +572,7 @@ Item {
                     padding: Theme.spacing.large
 
                     contentItem: ColumnLayout {
-                        spacing: 8
+                        spacing: Theme.spacing.small
                         LogosText { text: "Forget Tor's data"; font.weight: Theme.typography.weightBold }
                         LogosText {
                             Layout.fillWidth: true
@@ -560,7 +598,7 @@ Item {
                     padding: Theme.spacing.large
 
                     contentItem: ColumnLayout {
-                        spacing: 6
+                        spacing: Theme.spacing.small
                         RowLayout {
                             Layout.fillWidth: true
                             LogosText { text: "Tor log"; font.weight: Theme.typography.weightBold }
@@ -579,7 +617,7 @@ Item {
                             textFormat: Text.PlainText
                             wrapMode: Text.WrapAnywhere
                             font.family: Theme.typography.mono
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.typography.secondaryText
                             color: Theme.palette.textTertiary
                             text: root.logText !== "" ? root.logText : "No log yet."
                         }
@@ -592,8 +630,7 @@ Item {
     LogosWarningDialog {
         id: socksDialog
         objectName: "socksDialog"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: root.dialogWidth
         title: "Open a SOCKS port?"
         message: "Programs outside Logos can then send their traffic through your Tor at "
                  + (socksField.text.trim() || "127.0.0.1:9250") + ". It needs no password: any program on this computer can use "
@@ -613,8 +650,7 @@ Item {
     LogosWarningDialog {
         id: socksOffDialog
         objectName: "socksOffDialog"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: root.dialogWidth
         title: "Close the SOCKS port?"
         message: "The Bitcoin and Monero wallets connect through it. Closed, they cannot reach the servers, peers and nodes "
                  + "they use through Tor, and they never fall back to a direct connection. Programs outside Logos that use the port "
@@ -632,8 +668,7 @@ Item {
     LogosWarningDialog {
         id: forgetDialog
         objectName: "forgetDialog"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: root.dialogWidth
         title: "Forget Tor's data?"
         message: "Tor deletes the entry guards it picked and its copy of the network directory, then joins again from "
                  + "scratch: about 7 MB, and 15 s or more.\n\n"
