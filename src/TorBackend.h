@@ -18,6 +18,10 @@ public:
     void setSocks(bool enabled, QString address) override;
     void refresh() override;
 
+    // intents_module's delivery of tor.manage; the generated glue lets no one else call it.
+    QString deliver(const QString& dispatch, const QString& intent,
+                    const QString& paramsJson, const QString& requester);
+
 protected:
     void onContextReady() override;
 

@@ -137,6 +137,8 @@ Item {
     }
     readonly property string logText: root.entries.map(root.logLine).join("\n")
 
+    // The views' QML path, which the Bitcoin and Monero wallets still ask on, until 0.5.
+    // Through intents_module, TorBackend::deliver answers instead.
     Connections {
         target: (typeof logos !== "undefined") ? logos : null
         ignoreUnknownSignals: true

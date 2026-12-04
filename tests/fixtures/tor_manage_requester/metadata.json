@@ -1,0 +1,30 @@
+{
+  "name": "tor_manage_requester",
+  "display_name": "Tor Manage Requester",
+  "version": "1.0.0",
+  "type": "ui_qml",
+  "interface": "universal",
+  "category": "testing",
+  "description": "Test fixture for tor_ui: an app whose backend asks for tor.manage through intents_module (not a real app)",
+  "main": "tor_manage_requester_plugin",
+  "backend": "module",
+  "icon": "src/icons/icon.png",
+  "view": "qml/Main.qml",
+  "dependencies": [],
+  "interface_dependencies": [
+    { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
+  ],
+  "uses": [
+    { "intent": "tor.manage", "cardinality": "single" }
+  ],
+  "codegen": {
+    "rep": "src/TorManageRequester.rep",
+    "backend_class": "TorManageRequesterBackend",
+    "backend_header": "TorManageRequesterBackend.h"
+  },
+  "nix": {
+    "packages": { "build": [], "runtime": [] },
+    "external_libraries": [],
+    "cmake": { "find_packages": [], "extra_sources": [] }
+  }
+}

@@ -48,3 +48,14 @@ it arrives. `tor_module` answers `usage()`, `settings()`, `set_socks()`, `log_ta
 
 The app **provides** `tor.manage` (handoff), with no parameters. The wallets' privacy
 settings send it from "Manage Tor…".
+
+Through `intents_module` the backend answers it on arrival (`TorBackend::deliver`). Until 0.5
+the view also answers it on Basecamp's QML path, which apps' views ask on: the Bitcoin and
+Monero wallets do. `tests/intents.mjs` asks from another app's backend,
+`tests/fixtures/tor_manage_requester`, which `nix run .#ui-tests` installs beside this app.
+
+## UI tests
+
+`nix run .#ui-tests` runs `tests/*.mjs` in Basecamp: the backend loads as a core module and
+`tor_module` answers it (`backend-module.mjs`), and `tor.manage` goes through `intents_module`
+(`intents.mjs`).
