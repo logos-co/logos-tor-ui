@@ -57,5 +57,6 @@ Monero wallets do. `tests/intents.mjs` asks from another app's backend,
 ## UI tests
 
 `nix run .#ui-tests` runs `tests/*.mjs` in Basecamp: the backend loads as a core module and
-`tor_module` answers it (`backend-module.mjs`), and `tor.manage` goes through `intents_module`
-(`intents.mjs`).
+`tor_module` answers it (`backend-module.mjs`), `tor.manage` goes through `intents_module`
+(`intents.mjs`), and at a phone's width nothing on the page passes the view's edge and every
+dialog is a sheet (`narrow-width.mjs`).
