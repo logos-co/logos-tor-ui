@@ -38,9 +38,11 @@ nix build .#lgx
     fixes a join stuck on guards that stopped answering, and is no routine step.
   - Tor's log, kept in memory only.
 
-The view polls `status()`, `usage()`, `settings()` and `log_tail()` every 2 s and applies
-`status_changed` as it arrives. `tor_module` answers `usage()`, `settings()`,
-`set_socks()`, `log_tail()`, `reconnect()` and `forget_data()` to this app only.
+The backend runs as the core module `tor_ui_backend` (`"backend": "module"`). It polls
+`status()`, `usage()`, `settings()` and `log_tail()` every 2 s and applies `status_changed` as
+it arrives. `tor_module` answers `usage()`, `settings()`, `set_socks()`, `log_tail()`,
+`reconnect()` and `forget_data()` to this backend only, which it knows by its caller name,
+`tor_ui_backend`: the view reaches Tor only through it.
 
 ## Intents
 

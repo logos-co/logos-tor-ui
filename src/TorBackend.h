@@ -1,13 +1,14 @@
 #pragma once
 
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 #include "rep_TorBackend_source.h"
 
 #include <QTimer>
 
 // Every tor_module call is made here; the QML renders. The event carries state changes at
 // once; the poll carries progress details, the counts and the log, which move without one.
-class TorBackend : public TorBackendSimpleSource, public LogosUiPluginContext {
+// Runs as the core module tor_ui_backend ("backend": "module").
+class TorBackend : public TorBackendSimpleSource, public LogosModuleContext {
     Q_OBJECT
 public:
     explicit TorBackend(QObject* parent = nullptr);
