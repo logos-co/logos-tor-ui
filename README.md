@@ -49,10 +49,12 @@ it arrives. `tor_module` answers `usage()`, `settings()`, `set_socks()`, `log_ta
 The app **provides** `tor.manage` (handoff), with no parameters. The wallets' privacy
 settings send it from "Manage Tor…".
 
-Through `intents_module` the backend answers it on arrival (`TorBackend::deliver`). Until 0.5
-the view also answers it on Basecamp's QML path, which apps' views ask on: the Bitcoin and
-Monero wallets do. `tests/intents.mjs` asks from another app's backend,
-`tests/fixtures/tor_manage_requester`, which `nix run .#ui-tests` installs beside this app.
+Only the backend answers it, on arrival, when `intents_module` delivers it
+(`TorBackend::deliver`). The view doesn't answer on Basecamp's QML path, so an app that asks from
+its view (`logos.request`) gets no answer: ask from your backend. The Bitcoin, Monero and Zcash
+wallets ask from theirs. CI fails if the view asks or answers an intent itself.
+`tests/intents.mjs` asks from another app's backend, `tests/fixtures/tor_manage_requester`,
+which `nix run .#ui-tests` installs beside this app.
 
 ## UI tests
 
