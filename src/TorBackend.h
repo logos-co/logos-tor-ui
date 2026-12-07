@@ -24,12 +24,21 @@ public:
 
 protected:
     void onContextReady() override;
+    LogosShutdown aboutToUnload() override;
 
 private:
     void poll();
     void loadSettings();
     void applyStatus(const QString& payload);
     void restart(bool forget);
+    void answer(const QString& dispatch, bool ok, const QString& error, int timeoutMs);
+    void answered();
 
     QTimer* m_poll = nullptr;
+    // Deliveries taken whose answer intents_module hasn't replied to, or whose call hasn't
+    // failed, yet: the unload waits for them.
+    int m_answering = 0;
+    bool m_unloading = false;    // aboutToUnload() ran: nothing new starts, a delivery is answered failed
+    bool m_unloadWaits = false;  // it returned Asynchronous and unloadFinished() hasn't run
+    bool m_unloadDone = false;   // it returned Synchronous or unloadFinished() ran: deliveries are refused
 };

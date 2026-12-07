@@ -2,6 +2,7 @@
 
 #include "logos_sdk.h"
 
+#include <QDebug>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,6 +13,8 @@ constexpr int kLogLines = 200;
 // A reconnect gives the old run 0.5 s to stop; a forget also deletes ~40 MB of files.
 constexpr int kRestartTimeoutMs = 15000;
 constexpr int kIntentCallMs = 10000;
+// An answer sent as the app unloads, which waits for it: kept short.
+constexpr int kUnloadCallMs = 2000;
 const QString kManageIntent = QStringLiteral("tor.manage");
 
 QJsonObject parse(const QString& s) { return QJsonDocument::fromJson(s.toUtf8()).object(); }
@@ -39,14 +42,14 @@ void TorBackend::onContextReady() {
 }
 
 void TorBackend::loadSettings() {
-    if (!isContextReady()) return;
+    if (!isContextReady() || m_unloading) return;
     modules().tor_module.settingsAsyncResult([this](logos::AsyncResult<QString> r) {
         if (r.ok() && parse(r.value).value("ok").toBool()) setSettingsJson(r.value);
     });
 }
 
 void TorBackend::setSocks(bool enabled, QString address) {
-    if (!isContextReady()) return;
+    if (!isContextReady() || m_unloading) return;
     setLastError({});
     modules().tor_module.set_socksAsyncResult(enabled, address, [this](logos::AsyncResult<QString> r) {
         if (!r.ok()) { setLastError(describe(r.error)); return; }
@@ -65,7 +68,7 @@ void TorBackend::applyStatus(const QString& payload) {
 }
 
 void TorBackend::poll() {
-    if (!isContextReady()) return;
+    if (!isContextReady() || m_unloading) return;
     // Polled too, so a first read made before tor_module answered is not the last.
     if (settingsJson().isEmpty()) loadSettings();
     modules().tor_module.statusAsyncResult([this](logos::AsyncResult<QString> r) {
@@ -96,7 +99,7 @@ void TorBackend::poll() {
 }
 
 void TorBackend::restart(bool forget) {
-    if (!isContextReady() || busy()) return;
+    if (!isContextReady() || m_unloading || busy()) return;
     setBusy(true);
     setLastError({});
     auto done = [this](logos::AsyncResult<QString> r) {
@@ -119,12 +122,54 @@ void TorBackend::refresh() {
 }
 
 // A hand-off with nothing to wait for: Basecamp has raised the app, so it is answered on
-// arrival, once this returns.
+// arrival, once this returns. As the app unloads it is answered failed: the app went before it
+// could be used.
 QString TorBackend::deliver(const QString& dispatch, const QString& intent, const QString&, const QString&) {
     if (intent != kManageIntent || !isContextReady()) return QStringLiteral("{\"ok\":false}");
+    // The unload is done and the host may tear the backend down: an answer could be lost.
+    if (m_unloadDone) {
+        qWarning().noquote() << "tor_ui: unloaded, so" << kManageIntent << dispatch << "is refused";
+        return QStringLiteral("{\"ok\":false}");
+    }
+    ++m_answering;  // until intents_module has replied to its answer
     QMetaObject::invokeMethod(this, [this, dispatch] {
-        modules().bind_intents(QStringLiteral("intents_module"))
-            .respondAsync(dispatch, true, QStringLiteral("{}"), QString(), [](const QString&) {}, Timeout(kIntentCallMs));
+        if (m_unloading) answer(dispatch, false, QStringLiteral("failed"), kUnloadCallMs);
+        else answer(dispatch, true, QString(), kIntentCallMs);
     }, Qt::QueuedConnection);
     return QStringLiteral("{\"ok\":true}");
+}
+
+// Being brought here is the whole request, so the answer is sent once: one that fails is logged,
+// and a refusal (intents_module no longer holds the delivery) is final.
+void TorBackend::answer(const QString& dispatch, bool ok, const QString& error, int timeoutMs) {
+    modules().bind_intents(QStringLiteral("intents_module"))
+        .respondAsyncResult(dispatch, ok, QStringLiteral("{}"), error,
+                            [this, dispatch](logos::AsyncResult<QString> r) {
+            if (!r.ok())
+                qWarning().noquote() << "tor_ui: answering" << kManageIntent << dispatch
+                                     << "failed:" << describe(r.error);
+            else if (!parse(r.value).value(QStringLiteral("ok")).toBool())
+                qWarning().noquote() << "tor_ui: intents_module refused the answer to"
+                                     << kManageIntent << dispatch << r.value;
+            answered();
+        }, Timeout(timeoutMs));
+}
+
+// Its answer's call has ended. An unload waiting for the answers is done after the last.
+void TorBackend::answered() {
+    if (--m_answering > 0 || !m_unloadWaits) return;
+    m_unloadWaits = false;
+    m_unloadDone = true;
+    unloadFinished();
+}
+
+// Nothing new starts once the app unloads. The unload is done once intents_module has replied to
+// every answer, those already sent and any still to come; each call has a Timeout, so it ends.
+// After that a delivery is refused.
+LogosShutdown TorBackend::aboutToUnload() {
+    m_unloading = true;
+    if (m_poll) m_poll->stop();
+    m_unloadWaits = m_answering > 0;
+    m_unloadDone = !m_unloadWaits;
+    return m_unloadWaits ? LogosShutdown::Asynchronous : LogosShutdown::Synchronous;
 }

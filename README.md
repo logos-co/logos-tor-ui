@@ -52,7 +52,14 @@ settings send it from "Manage Tor…".
 Only the backend answers it, on arrival, when `intents_module` delivers it
 (`TorBackend::deliver`). The view doesn't answer on Basecamp's QML path, so an app that asks from
 its view (`logos.request`) gets no answer: ask from your backend. The Bitcoin, Monero and Zcash
-wallets ask from theirs. CI fails if the view asks or answers an intent itself.
+wallets ask from theirs. CI fails if the view asks or answers an intent itself. The answer is
+sent once: if the call fails, or `intents_module` refuses it because it no longer holds the
+delivery, the backend logs it and doesn't send it again. A request that comes as the app unloads
+is answered `failed`, and the unload waits until `intents_module` has replied to every answer, or
+the call has timed out; once it is done, a request is refused, as the host may tear the backend
+down before an answer could go out. Once the app unloads the backend calls `tor_module` no more.
+`backend-tests` (`tests/backend`, in CI) builds `TorBackend` against fakes of the SDK the builder
+generates and drives `deliver()` and the unload.
 `tests/intents.mjs` asks from another app's backend, `tests/fixtures/tor_manage_requester`,
 which `nix run .#ui-tests` installs beside this app.
 

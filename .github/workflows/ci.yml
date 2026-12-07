@@ -1,7 +1,8 @@
 name: CI
 
-# What this repo can assert without a host or a node: the build, the secret-PROP rule, no intent
-# in the view, and the view linted and constructed for real. `nix build` proves nothing about QML: a bad import or a
+# What this repo can assert without a host or a node: the build, the backend against fake
+# modules, the secret-PROP rule, no intent in the view, and the view linted and constructed for
+# real. `nix build` proves nothing about QML: a bad import or a
 # mistyped Theme token takes the view down at runtime and says so only through qWarning.
 #
 # The design system is not a flake input (the host links it), but its source decides whether
@@ -40,6 +41,21 @@ jobs:
 
       - name: Build plugin and package
         run: nix build -L .#lgx
+
+  backend:
+    name: backend tests (tests/backend, against fake modules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix and set up the shared cache
+        uses: logos-co/setup-nix-cache-action@v1
+        with:
+          attic-token-ci: ${{ secrets.ATTIC_TOKEN_CI }}
+          attic-token-public: ${{ secrets.ATTIC_TOKEN_PUBLIC }}
+
+      - name: tests/backend
+        run: nix build -L .#checks.x86_64-linux.backend-tests
 
   secret-prop:
     name: no secret may be declared as a PROP
