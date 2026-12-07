@@ -140,16 +140,6 @@ Item {
     }
     readonly property string logText: root.entries.map(root.logLine).join("\n")
 
-    // The views' QML path, which the Bitcoin and Monero wallets still ask on, until 0.5.
-    // Through intents_module, TorBackend::deliver answers instead.
-    Connections {
-        target: (typeof logos !== "undefined") ? logos : null
-        ignoreUnknownSignals: true
-        function onIntentRequested(requestId, intent, params, requesterName) {
-            if (intent === "tor.manage") logos.respond(requestId, true, ({}), "")
-        }
-    }
-
     Rectangle { anchors.fill: parent; color: Theme.palette.background }
 
     LogosScrollView {

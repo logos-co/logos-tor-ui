@@ -40,7 +40,9 @@ nix build .#lgx
 
 The backend runs as the core module `tor_ui_backend` (`"backend": "module"`). It polls
 `status()`, `usage()`, `settings()` and `log_tail()` every 2 s and applies `status_changed` as
-it arrives. `tor_module` answers `usage()`, `settings()`, `set_socks()`, `log_tail()`,
+it arrives. `settings()` is read until it answers, one read at a time, and a read's reply from
+before a SOCKS change `tor_module` took is dropped, so it can't put back the settings the change
+replaced. `tor_module` answers `usage()`, `settings()`, `set_socks()`, `log_tail()`,
 `reconnect()` and `forget_data()` to this backend only, which it knows by its caller name,
 `tor_ui_backend`: the view reaches Tor only through it.
 
@@ -49,10 +51,21 @@ it arrives. `tor_module` answers `usage()`, `settings()`, `set_socks()`, `log_ta
 The app **provides** `tor.manage` (handoff), with no parameters. The wallets' privacy
 settings send it from "Manage Tor…".
 
-Through `intents_module` the backend answers it on arrival (`TorBackend::deliver`). Until 0.5
-the view also answers it on Basecamp's QML path, which apps' views ask on: the Bitcoin and
-Monero wallets do. `tests/intents.mjs` asks from another app's backend,
-`tests/fixtures/tor_manage_requester`, which `nix run .#ui-tests` installs beside this app.
+Only the backend answers it, on arrival, when `intents_module` delivers it
+(`TorBackend::deliver`). The view doesn't answer on Basecamp's QML path, so an app that asks from
+its view (`logos.request`) gets no answer: ask from your backend. The Bitcoin, Monero and Zcash
+wallets ask from theirs. CI fails if the view asks or answers an intent itself. The answer is
+sent once: if the call fails, or `intents_module` refuses it because it no longer holds the
+delivery, the backend logs it and doesn't send it again. A request that comes as the app unloads
+is answered `failed`, and the unload waits until `intents_module` has replied to every answer, or
+the call has timed out. The timeouts end every answer about 8 s into the unload at the latest,
+inside the host's 10 s. A request is refused once the unload is done, as the host may tear the
+backend down before an answer could go out, or when too little of the 8 s is left; one already
+taken is answered however late. Once the app unloads the backend calls `tor_module` no more.
+`backend-tests` (`tests/backend`, in CI) builds `TorBackend` against fakes of the SDK the builder
+generates and drives `deliver()` and the unload.
+`tests/intents.mjs` asks from another app's backend, `tests/fixtures/tor_manage_requester`,
+which `nix run .#ui-tests` installs beside this app.
 
 ## UI tests
 
