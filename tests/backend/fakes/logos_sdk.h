@@ -2,12 +2,12 @@
 
 // The logos_sdk.h logos-module-builder generates for tor_ui_backend, faked: the calls TorBackend
 // makes, with the generated signatures (`nix build .#generate`). tor_module names each call in
-// `calls`; status() answers that Tor is running, reconnect(), forget_data() and set_socks() wait
-// for the test to answer them, and the other calls never answer. intents_module records each
-// respond and answers it, from the event loop or, while holdResponds, when the test releases it,
-// with the next of the test's answers (taken, once they run out). The answers are posted to
-// `events`, so those still pending when a test ends go with it rather than reach the next test's
-// backend.
+// `calls`; status() answers that Tor is running, settings(), reconnect(), forget_data() and
+// set_socks() wait for the test to answer them, and the other calls never answer.
+// intents_module records each respond and answers it, from the event loop or, while
+// holdResponds, when the test releases it, with the next of the test's answers (taken, once they
+// run out). The answers are posted to `events`, so those still pending when a test ends go with
+// it rather than reach the next test's backend.
 
 #include <QCoreApplication>
 #include <QList>
@@ -46,12 +46,15 @@ using Callback = std::function<void(logos::AsyncResult<QString>)>;
 struct TorModule {
     QStringList calls;
     QList<Callback> held;  // reconnect(), forget_data() and set_socks(), oldest first
+    QList<Callback> heldSettings;  // settings(), oldest first
     QObject events;
-    void answerHeld() {
+    static void answer(QList<Callback>& list, const QString& reply) {
         logos::AsyncResult<QString> r;
-        r.value = QStringLiteral(R"({"ok":true})");
-        if (!held.isEmpty()) held.takeFirst()(r);
+        r.value = reply;
+        if (!list.isEmpty()) list.takeFirst()(r);
     }
+    void answerHeld(const QString& reply = QStringLiteral(R"({"ok":true})")) { answer(held, reply); }
+    void answerSettings(const QString& reply) { answer(heldSettings, reply); }
 
     template <typename... A> bool onStatus_changed(A&&...) { return true; }
     template <typename Cb, typename... A> void statusAsyncResult(Cb cb, A&&...) {
@@ -60,7 +63,10 @@ struct TorModule {
         r.value = QStringLiteral(R"({"ok":true,"state":"running"})");
         QMetaObject::invokeMethod(&events, [cb, r] { cb(r); }, Qt::QueuedConnection);
     }
-    template <typename... A> void settingsAsyncResult(A&&...) { calls << QStringLiteral("settings"); }
+    template <typename Cb, typename... A> void settingsAsyncResult(Cb cb, A&&...) {
+        calls << QStringLiteral("settings");
+        heldSettings.append(cb);
+    }
     template <typename... A> void usageAsyncResult(A&&...) { calls << QStringLiteral("usage"); }
     template <typename... A> void log_tailAsyncResult(A&&...) { calls << QStringLiteral("log_tail"); }
     template <typename Cb, typename... A> void set_socksAsyncResult(bool, const QString&, Cb cb, A&&...) {

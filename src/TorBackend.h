@@ -35,6 +35,10 @@ private:
     void answered();
 
     QTimer* m_poll = nullptr;
+    // One settings read at a time. A SOCKS change that tor_module took makes a newer generation,
+    // and a read's reply from an older one is dropped.
+    bool m_settingsReading = false;
+    quint64 m_settingsGen = 0;
     // Deliveries taken whose answer intents_module hasn't replied to, or whose call hasn't
     // failed, yet: the unload waits for them.
     int m_answering = 0;

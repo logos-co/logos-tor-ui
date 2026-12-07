@@ -41,9 +41,18 @@ void TorBackend::onContextReady() {
     poll();
 }
 
+// One read at a time. A reply from before a SOCKS change would show the settings it replaced: it
+// is dropped, and settings still missing then are read again at once.
 void TorBackend::loadSettings() {
-    if (!isContextReady() || m_unloading) return;
-    modules().tor_module.settingsAsyncResult([this](logos::AsyncResult<QString> r) {
+    if (!isContextReady() || m_unloading || m_settingsReading) return;
+    m_settingsReading = true;
+    const quint64 gen = m_settingsGen;
+    modules().tor_module.settingsAsyncResult([this, gen](logos::AsyncResult<QString> r) {
+        m_settingsReading = false;
+        if (gen != m_settingsGen) {
+            if (settingsJson().isEmpty()) loadSettings();
+            return;
+        }
         if (r.ok() && parse(r.value).value("ok").toBool()) setSettingsJson(r.value);
     });
 }
@@ -54,8 +63,12 @@ void TorBackend::setSocks(bool enabled, QString address) {
     modules().tor_module.set_socksAsyncResult(enabled, address, [this](logos::AsyncResult<QString> r) {
         if (!r.ok()) { setLastError(describe(r.error)); return; }
         const QJsonObject o = parse(r.value);
-        if (o.value("ok").toBool()) setSettingsJson(r.value);
-        else setLastError(describe(o.value("error").toString()));
+        if (o.value("ok").toBool()) {
+            ++m_settingsGen;  // a read sent before this reply would bring back the settings it replaced
+            setSettingsJson(r.value);
+        } else {
+            setLastError(describe(o.value("error").toString()));
+        }
         poll();
     });
 }

@@ -40,7 +40,9 @@ nix build .#lgx
 
 The backend runs as the core module `tor_ui_backend` (`"backend": "module"`). It polls
 `status()`, `usage()`, `settings()` and `log_tail()` every 2 s and applies `status_changed` as
-it arrives. `tor_module` answers `usage()`, `settings()`, `set_socks()`, `log_tail()`,
+it arrives. `settings()` is read until it answers, one read at a time, and a read's reply from
+before a SOCKS change `tor_module` took is dropped, so it can't put back the settings the change
+replaced. `tor_module` answers `usage()`, `settings()`, `set_socks()`, `log_tail()`,
 `reconnect()` and `forget_data()` to this backend only, which it knows by its caller name,
 `tor_ui_backend`: the view reaches Tor only through it.
 
