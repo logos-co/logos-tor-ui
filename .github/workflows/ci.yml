@@ -81,11 +81,14 @@ jobs:
             echo "::error::the tripwire now refuses a permitted declaration"; exit 1
           fi
 
-          if grep -nEi "$pat" src/TorBackend.rep; then
-            echo "::error::a secret is declared as a PROP above: keep it out of the .rep."
-            exit 1
-          fi
-          echo "NO_SECRET_PROP"
+          # grep exits 0 on a match and 1 on none; anything else is an error, not a clean .rep.
+          rc=0
+          grep -nEi "$pat" src/TorBackend.rep || rc=$?
+          case $rc in
+            0) echo "::error::a secret is declared as a PROP above: keep it out of the .rep."; exit 1 ;;
+            1) echo "NO_SECRET_PROP" ;;
+            *) echo "::error::grep failed ($rc), so the .rep wasn't checked"; exit 1 ;;
+          esac
 
   qml:
     name: qmllint + construct
