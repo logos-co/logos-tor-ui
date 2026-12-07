@@ -3,6 +3,7 @@
 #include "logos_module_context.h"
 #include "rep_TorBackend_source.h"
 
+#include <QElapsedTimer>
 #include <QTimer>
 
 // Every tor_module call is made here; the QML renders. The event carries state changes at
@@ -25,13 +26,15 @@ public:
 protected:
     void onContextReady() override;
     LogosShutdown aboutToUnload() override;
+    // What is left of the unload's budget; a test replaces it.
+    virtual qint64 unloadMsLeft() const;
 
 private:
     void poll();
     void loadSettings();
     void applyStatus(const QString& payload);
     void restart(bool forget);
-    void answer(const QString& dispatch, bool ok, const QString& error, int timeoutMs);
+    void answer(const QString& dispatch);
     void answered();
 
     QTimer* m_poll = nullptr;
@@ -45,4 +48,5 @@ private:
     bool m_unloading = false;    // aboutToUnload() ran: nothing new starts, a delivery is answered failed
     bool m_unloadWaits = false;  // it returned Asynchronous and unloadFinished() hasn't run
     bool m_unloadDone = false;   // it returned Synchronous or unloadFinished() ran: deliveries are refused
+    QElapsedTimer m_unloadClock;
 };

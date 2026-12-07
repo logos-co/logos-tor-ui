@@ -58,8 +58,10 @@ wallets ask from theirs. CI fails if the view asks or answers an intent itself. 
 sent once: if the call fails, or `intents_module` refuses it because it no longer holds the
 delivery, the backend logs it and doesn't send it again. A request that comes as the app unloads
 is answered `failed`, and the unload waits until `intents_module` has replied to every answer, or
-the call has timed out; once it is done, a request is refused, as the host may tear the backend
-down before an answer could go out. Once the app unloads the backend calls `tor_module` no more.
+the call has timed out. The timeouts end every answer about 8 s into the unload at the latest,
+inside the host's 10 s. A request is refused once the unload is done, as the host may tear the
+backend down before an answer could go out, or when too little of the 8 s is left; one already
+taken is answered however late. Once the app unloads the backend calls `tor_module` no more.
 `backend-tests` (`tests/backend`, in CI) builds `TorBackend` against fakes of the SDK the builder
 generates and drives `deliver()` and the unload.
 `tests/intents.mjs` asks from another app's backend, `tests/fixtures/tor_manage_requester`,

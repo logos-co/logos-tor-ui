@@ -7,14 +7,24 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <algorithm>
+
 namespace {
 constexpr int kPollMs = 2000;
 constexpr int kLogLines = 200;
 // A reconnect gives the old run 0.5 s to stop; a forget also deletes ~40 MB of files.
 constexpr int kRestartTimeoutMs = 15000;
-constexpr int kIntentCallMs = 10000;
-// An answer sent as the app unloads, which waits for it: kept short.
+// Under the unload budget, so an answer sent just before the unload still ends inside it.
+constexpr int kIntentCallMs = 5000;
+// logos_host waits 10 s for unloadFinished() (kUnloadGraceMs); answers end in about the first 8.
+constexpr int kUnloadBudgetMs = 8000;
 constexpr int kUnloadCallMs = 2000;
+// With less left, a delivery during the unload is refused: its asker gets the broker's 20 s
+// timeout rather than an answer likely lost.
+constexpr int kMinAnswerMs = 500;
+// A delivery deliver() took is answered however late: unanswered, its asker would wait out the
+// broker's 10 min backstop.
+constexpr int kLastAnswerMs = 200;
 const QString kManageIntent = QStringLiteral("tor.manage");
 
 QJsonObject parse(const QString& s) { return QJsonDocument::fromJson(s.toUtf8()).object(); }
@@ -136,27 +146,28 @@ void TorBackend::refresh() {
 
 // A hand-off with nothing to wait for: Basecamp has raised the app, so it is answered on
 // arrival, once this returns. As the app unloads it is answered failed: the app went before it
-// could be used.
+// could be used. Too near the end of the unload it is refused.
 QString TorBackend::deliver(const QString& dispatch, const QString& intent, const QString&, const QString&) {
     if (intent != kManageIntent || !isContextReady()) return QStringLiteral("{\"ok\":false}");
-    // The unload is done and the host may tear the backend down: an answer could be lost.
-    if (m_unloadDone) {
-        qWarning().noquote() << "tor_ui: unloaded, so" << kManageIntent << dispatch << "is refused";
+    // The unload is done, so the host may tear the backend down, or too little of it is left.
+    if (m_unloadDone || (m_unloading && unloadMsLeft() < kMinAnswerMs)) {
+        qWarning().noquote() << "tor_ui: unloading, so" << kManageIntent << dispatch << "is refused";
         return QStringLiteral("{\"ok\":false}");
     }
     ++m_answering;  // until intents_module has replied to its answer
-    QMetaObject::invokeMethod(this, [this, dispatch] {
-        if (m_unloading) answer(dispatch, false, QStringLiteral("failed"), kUnloadCallMs);
-        else answer(dispatch, true, QString(), kIntentCallMs);
-    }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, [this, dispatch] { answer(dispatch); }, Qt::QueuedConnection);
     return QStringLiteral("{\"ok\":true}");
 }
 
 // Being brought here is the whole request, so the answer is sent once: one that fails is logged,
 // and a refusal (intents_module no longer holds the delivery) is final.
-void TorBackend::answer(const QString& dispatch, bool ok, const QString& error, int timeoutMs) {
+void TorBackend::answer(const QString& dispatch) {
+    const int timeoutMs = m_unloading
+        ? int(std::clamp<qint64>(unloadMsLeft(), kLastAnswerMs, kUnloadCallMs))
+        : kIntentCallMs;
     modules().bind_intents(QStringLiteral("intents_module"))
-        .respondAsyncResult(dispatch, ok, QStringLiteral("{}"), error,
+        .respondAsyncResult(dispatch, !m_unloading, QStringLiteral("{}"),
+                            m_unloading ? QStringLiteral("failed") : QString(),
                             [this, dispatch](logos::AsyncResult<QString> r) {
             if (!r.ok())
                 qWarning().noquote() << "tor_ui: answering" << kManageIntent << dispatch
@@ -176,11 +187,16 @@ void TorBackend::answered() {
     unloadFinished();
 }
 
+qint64 TorBackend::unloadMsLeft() const {
+    return kUnloadBudgetMs - m_unloadClock.elapsed();
+}
+
 // Nothing new starts once the app unloads. The unload is done once intents_module has replied to
-// every answer, those already sent and any still to come; each call has a Timeout, so it ends.
-// After that a delivery is refused.
+// every answer, those already sent and any still to come; their timeouts end them inside the
+// budget. After that a delivery is refused.
 LogosShutdown TorBackend::aboutToUnload() {
     m_unloading = true;
+    m_unloadClock.start();
     if (m_poll) m_poll->stop();
     m_unloadWaits = m_answering > 0;
     m_unloadDone = !m_unloadWaits;

@@ -2,7 +2,8 @@
 // generated SDK (fakes/): a hand-off, answered once on arrival, and one intents_module doesn't
 // take is logged, never sent again. The unload waits until intents_module has replied to the
 // answer of every delivery deliver() took; one taken during the unload is answered failed, and
-// once the unload is done a delivery is refused.
+// once the unload is done a delivery is refused. Every answer's timeout ends it inside the
+// host's grace period.
 
 #include "TorBackend.h"
 #include "logos_sdk.h"
@@ -10,8 +11,13 @@
 #include <QtTest>
 
 #include <memory>
+#include <optional>
 
 namespace {
+// logos_host waits 10 s for unloadFinished() (kUnloadGraceMs); the backend's answers get 8.
+constexpr int kHostGraceMs = 10000;
+constexpr int kBudgetMs = 8000;
+
 QStringList g_warnings;
 void capture(QtMsgType type, const QMessageLogContext&, const QString& message) {
     if (type == QtWarningMsg) g_warnings << message;
@@ -21,13 +27,21 @@ bool logged(const QString& dispatch) {
         if (w.contains(QStringLiteral("tor.manage")) && w.contains(dispatch)) return true;
     return false;
 }
+// TorBackend, with the unload's clock in the test's hands once `left` is set.
+class Backend : public TorBackend {
+public:
+    std::optional<qint64> left;
+
+protected:
+    qint64 unloadMsLeft() const override { return left ? *left : TorBackend::unloadMsLeft(); }
+};
 } // namespace
 
 class DeliverTest : public QObject {
     Q_OBJECT
 
     std::unique_ptr<LogosModules> m_modules;
-    std::unique_ptr<TorBackend> m_backend;
+    std::unique_ptr<Backend> m_backend;
     int m_finished = 0;  // unloadFinished() calls
 
     Intents::State& intents() { return m_modules->intents; }
@@ -54,7 +68,7 @@ private slots:
         g_warnings.clear();
         qInstallMessageHandler(capture);
         m_modules = std::make_unique<LogosModules>();
-        m_backend = std::make_unique<TorBackend>();
+        m_backend = std::make_unique<Backend>();
         m_backend->_logosCoreSetLogosModulesPtr_(m_modules.get());
         m_backend->_logosCoreSetContext_({}, {}, {});
     }
@@ -131,8 +145,8 @@ private slots:
         QCOMPARE(m_finished, 1);
     }
 
-    // A delivery during the unload is taken, not refused (intents_module would wait for its
-    // backstop), answered failed, and waited for too.
+    // A delivery during the unload is taken, not refused (its asker would wait out the broker's
+    // 20 s timeout), answered failed, sooner than an answer before it, and waited for too.
     void aDeliveryDuringTheUnloadIsAnsweredAndWaitedFor() {
         intents().holdResponds = true;
         deliver("d-7");
@@ -141,6 +155,7 @@ private slots:
         QCOMPARE(deliver("d-8"), QString(R"({"ok":true})"));
         QTRY_COMPARE(intents().responds.size(), 2);
         verifyAnswer(1, "d-8", false);
+        QVERIFY(intents().responds.at(1).timeoutMs < intents().responds.at(0).timeoutMs);
         m_modules->releaseRespond();
         QTest::qWait(100);
         QCOMPARE(m_finished, 0);
@@ -186,13 +201,66 @@ private slots:
         verifyAnswer(0, "d-12", true);
         verifyAnswer(1, "d-13", false);
         verifyAnswer(2, "d-14", false);
-        m_modules->releaseRespond();
-        m_modules->releaseRespond();
+        m_modules->releaseRespond(2);
+        m_modules->releaseRespond(0);
         QTest::qWait(100);
         QCOMPARE(m_finished, 0);
         m_modules->releaseRespond();
         QCOMPARE(m_finished, 1);
         QTest::qWait(100);
+        QCOMPARE(m_finished, 1);
+    }
+
+    // An answer sent just before the unload is still waited for, so it must end in the budget.
+    void anAnswerBeforeTheUnloadEndsInsideItsBudget() {
+        deliver("d-15");
+        QTRY_COMPARE(intents().responds.size(), 1);
+        const int ms = intents().responds.at(0).timeoutMs;
+        QVERIFY2(ms > 0 && ms <= kBudgetMs, qPrintable(QString::number(ms)));
+    }
+
+    // Near the end of the budget, a delivery gets only what is left of it.
+    void aDeliveryNearTheDeadlineGetsWhatIsLeft() {
+        intents().holdResponds = true;
+        deliver("d-16");
+        QTRY_COMPARE(intents().responds.size(), 1);
+        QVERIFY(unload() == LogosShutdown::Asynchronous);
+        m_backend->left = 1000;
+        QCOMPARE(deliver("d-17"), QString(R"({"ok":true})"));
+        QTRY_COMPARE(intents().responds.size(), 2);
+        verifyAnswer(1, "d-17", false);
+        const int ms = intents().responds.at(1).timeoutMs;
+        QVERIFY2(ms > 0 && ms <= 1000, qPrintable(QString::number(ms)));
+    }
+
+    // With too little left to answer, a delivery is refused and logged, and the unload doesn't
+    // wait for it.
+    void aDeliveryTooNearTheDeadlineIsRefused() {
+        intents().holdResponds = true;
+        deliver("d-18");
+        QTRY_COMPARE(intents().responds.size(), 1);
+        QVERIFY(unload() == LogosShutdown::Asynchronous);
+        m_backend->left = 300;
+        QCOMPARE(deliver("d-19"), QString(R"({"ok":false})"));
+        QVERIFY2(logged("d-19"), qPrintable(g_warnings.join(u'\n')));
+        QTest::qWait(100);
+        QCOMPARE(intents().responds.size(), 1);
+        m_modules->releaseRespond();
+        QCOMPARE(m_finished, 1);
+    }
+
+    // deliver() took it, and the budget ran out before its queued answer went: it is answered
+    // anyway, or its asker waits out the broker's 10 min backstop, and still inside the grace.
+    void aTakenDeliveryIsAnsweredHoweverLate() {
+        intents().holdResponds = true;
+        QCOMPARE(deliver("d-20"), QString(R"({"ok":true})"));
+        QVERIFY(unload() == LogosShutdown::Asynchronous);
+        m_backend->left = 0;
+        QTRY_COMPARE(intents().responds.size(), 1);
+        verifyAnswer(0, "d-20", false);
+        const int ms = intents().responds.at(0).timeoutMs;
+        QVERIFY2(ms > 0 && ms < kHostGraceMs - kBudgetMs, qPrintable(QString::number(ms)));
+        m_modules->releaseRespond();
         QCOMPARE(m_finished, 1);
     }
 };

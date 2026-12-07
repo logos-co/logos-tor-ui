@@ -4,10 +4,10 @@
 // makes, with the generated signatures (`nix build .#generate`). tor_module names each call in
 // `calls`; status() answers that Tor is running, settings(), reconnect(), forget_data() and
 // set_socks() wait for the test to answer them, and the other calls never answer.
-// intents_module records each respond and answers it, from the event loop or, while
-// holdResponds, when the test releases it, with the next of the test's answers (taken, once they
-// run out). The answers are posted to `events`, so those still pending when a test ends go with
-// it rather than reach the next test's backend.
+// intents_module records each respond, with its timeout, and answers it, from the event loop
+// or, while holdResponds, when the test releases it, in any order, with the next of the test's
+// answers (taken, once they run out). The answers are posted to `events`, so those still
+// pending when a test ends go with it rather than reach the next test's backend.
 
 #include <QCoreApplication>
 #include <QList>
@@ -91,6 +91,7 @@ struct Intents {
         QString dispatch;
         bool ok;
         QString error;
+        int timeoutMs;
     };
     struct State {
         QList<Answer> answers;  // for the next responds, in order
@@ -109,8 +110,8 @@ struct Intents {
         }, timeout);
     }
     void respondAsyncResult(const QString& dispatch, bool ok, const QString&, const QString& error,
-                            Callback callback, Timeout = Timeout()) {
-        state->responds.append({dispatch, ok, error});
+                            Callback callback, Timeout timeout = Timeout()) {
+        state->responds.append({dispatch, ok, error, timeout.ms});
         const Answer a = state->answers.isEmpty() ? Answer::Taken : state->answers.takeFirst();
         logos::AsyncResult<QString> r;
         if (a == Answer::CallFailed) r.error = {"call_failed", "timed out", "intents_module"};
@@ -125,7 +126,7 @@ struct LogosModules {
     Intents::State intents;
 
     Intents bind_intents(const QString&) { return Intents{&intents}; }
-    void releaseRespond() {
-        if (!intents.heldResponds.isEmpty()) intents.heldResponds.takeFirst()();
+    void releaseRespond(int i = 0) {
+        if (i < intents.heldResponds.size()) intents.heldResponds.takeAt(i)();
     }
 };
