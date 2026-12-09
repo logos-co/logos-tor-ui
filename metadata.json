@@ -1,7 +1,7 @@
 {
   "name": "tor_ui",
   "display_name": "Tor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "ui_qml",
   "interface": "universal",
   "category": "network",
@@ -12,7 +12,7 @@
   "icon": "src/icons/tor.png",
   "view": "qml/Main.qml",
   "dependencies": [
-    { "name": "tor_module", "version": "~0.2.0" }
+    { "name": "tor_module", "version": "~0.2.1" }
   ],
   "interface_dependencies": [
     { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
